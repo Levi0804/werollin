@@ -111,8 +111,8 @@ where
             match self.state.compare_exchange(
                 RUNNING,
                 CANCELLED,
-                Ordering::Acquire,
-                Ordering::Acquire,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
             ) {
                 Ok(_) => {}
                 Err(_) => todo!(),
@@ -126,23 +126,22 @@ where
 
         match self
             .state
-            .compare_exchange(IDLE, RUNNING, Ordering::Acquire, Ordering::Acquire)
+            .compare_exchange(IDLE, RUNNING, Ordering::Relaxed, Ordering::Relaxed)
         {
             Ok(_) => {
-                // if it's locked, then it's already being polled or complete. we don't care
                 if let Ok(mut fut) = self.fut.try_lock() {
                     // SAFETY: We never call `Arc::into_inner`/`Arc::get_mut`. Because of this, the future
                     // is always pinned and never moved until the Arc deallocates.
                     let mut fut = unsafe { Pin::new_unchecked(&mut *fut) };
 
                     if fut.as_mut().poll(&mut cx).is_ready() {
-                        self.state.store(COMPLETED, Ordering::Release);
+                        self.state.store(COMPLETED, Ordering::Relaxed);
                         self.waker.wake()
                     } else if let Err(CANCELLED) = self.state.compare_exchange(
                         RUNNING,
                         IDLE,
-                        Ordering::Acquire,
-                        Ordering::Acquire,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
                     ) {
                         fut.set(JoinInner::Return {
                             val: Err(JoinError::Aborted),
