@@ -3,7 +3,7 @@ use std::{
     marker::PhantomData,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::Pin,
-    sync::{Arc, SyncView},
+    sync::Arc,
     task::{Context, Poll},
 };
 
@@ -27,7 +27,7 @@ pin_project_lite::pin_project!(
 
 pub enum JoinError {
     Aborted,
-    Panic(SyncView<Box<dyn std::any::Any + Send + 'static>>),
+    Panic(Box<dyn std::any::Any + Send + 'static>),
 }
 
 impl std::fmt::Display for JoinError {
@@ -66,7 +66,7 @@ impl<F: Future> Future for JoinInner<F> {
                 match res {
                     Ok(Poll::Pending) => return Poll::Pending,
                     Ok(Poll::Ready(x)) => Ok(x),
-                    Err(panic) => Err(JoinError::Panic(SyncView::new(panic))),
+                    Err(panic) => Err(JoinError::Panic(panic)),
                 }
             }
             JoinInnerProj::Return { .. } => return Poll::Pending,

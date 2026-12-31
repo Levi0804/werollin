@@ -51,8 +51,7 @@ where
             let mut queue = this.handle.global_queue.lock().unwrap();
             queue.push_back(this.clone());
         }
-
-        // if we push to the global queue, we should try wake up a worker to process it
+        // if we push to the global queue, we should try to wake up a worker to process it.
         // if it's already locked, then we know another worker is already being woken up.
         if let Ok(mut parked) = this.handle.parked_workers.try_lock() {
             loop {
@@ -75,7 +74,6 @@ where
                         }
                     }
                 } else {
-                    // this.handle.io_handle.wake();
                     break;
                 }
             }

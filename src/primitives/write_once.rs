@@ -1,4 +1,5 @@
-#![allow(unused)]
+//! A synchronization primitive which can nominally be written to only once.
+//! This primitive can also be used in statics.
 
 use std::{
     cell::UnsafeCell,
@@ -7,8 +8,6 @@ use std::{
     sync::atomic::{AtomicU8, Ordering, fence},
 };
 
-/// A synchronization primitive which can nominally be written to only once.
-/// This primitive can also be used in statics.
 pub struct WriteOnce<T> {
     data: UnsafeCell<MaybeUninit<T>>,
     synchronizer: AtomicU8,
@@ -55,8 +54,8 @@ impl<T> WriteOnce<T> {
     pub fn get(&self) -> Option<&T> {
         if self.synchronizer.load(Ordering::Relaxed) == Self::INIT {
             fence(Ordering::Acquire);
-            // SAFETY: With happens before established, we could be sure that we
-            // are calling this function on a `[MaybeUninit<T>]` that is initialized.
+            // SAFETY: With happens before established, we can be sure that we
+            // are calling this function on a `MaybeUninit<T>` that is initialized.
             // Also, this doesn't break any aliasing rules associated with `UnsafeCell`
             return Some(unsafe { (*self.data.get()).assume_init_ref() });
         }
@@ -84,12 +83,13 @@ impl<T> WriteOnce<T> {
                         .is_ok()
                     {
                         // SAFETY: The CAS above guarantees that only one thread will win the race to reach here.
+                        let data = self.data.get();
                         unsafe {
-                            (self.data.get()).write(MaybeUninit::new(f()));
+                            data.write(MaybeUninit::new(f()));
                         };
                         self.synchronizer.store(Self::INIT, Ordering::Release);
                         // SAFETY: we have intialized above.
-                        return Ok(unsafe { (*self.data.get()).assume_init_ref() });
+                        return Ok(unsafe { (*data).assume_init_ref() });
                     }
                 }
             }
@@ -115,9 +115,6 @@ mod tests {
             s.spawn(|| assert!(ONCE.get_or_init(|| 3).is_ok()));
         });
     }
-
-    #[test]
-    fn only_gets_first_setted_value() {}
 
     #[test]
     fn stress() {
