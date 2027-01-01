@@ -25,6 +25,7 @@ pin_project_lite::pin_project!(
     }
 );
 
+#[derive(Debug)]
 pub enum JoinError {
     Aborted,
     Panic(Box<dyn std::any::Any + Send + 'static>),
@@ -35,15 +36,6 @@ impl std::fmt::Display for JoinError {
         match &self {
             Self::Aborted => write!(fmt, "task was aborted"),
             Self::Panic(_) => write!(fmt, "task panicked"),
-        }
-    }
-}
-
-impl std::fmt::Debug for JoinError {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self {
-            Self::Aborted => write!(fmt, "JoinError::Aborted"),
-            Self::Panic(_) => write!(fmt, "JoinError::Panic(...)"),
         }
     }
 }

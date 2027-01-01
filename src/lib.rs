@@ -24,6 +24,8 @@ pub struct MultiThreadedRuntime {
 
 #[derive(Debug)]
 pub struct Worker {
+    // TODO: we're handling unpark but we never park.
+    #[allow(unused)]
     thread: Thread,
     parker: Mutex<Option<WorkerThreadWaker>>,
     unparker: Condvar,
@@ -45,6 +47,35 @@ impl MultiThreadedRuntime {
         shared.clone().init_workers(n);
 
         shared
+    }
+
+    fn init_workers(self: &Arc<Self>, worker_init: NonZeroUsize) {
+        let mut workers = Vec::with_capacity(worker_init.get());
+        let barrier = Arc::new(std::sync::Barrier::new(worker_init.get() + 1));
+
+        for i in 0..worker_init.get() {
+            let barrier = barrier.clone();
+            let exec = ExecutorHandle {
+                worker_index: i,
+                shared: self.clone(),
+                local_queue: RefCell::new(VecDeque::with_capacity(32)),
+            };
+            let thread = std::thread::spawn(move || {
+                barrier.wait();
+
+                let exec = Rc::new(exec);
+                exec.run_forever();
+            });
+            workers.push({
+                Worker {
+                    thread: thread.thread().clone(),
+                    parker: Mutex::new(None),
+                    unparker: Condvar::new(),
+                }
+            });
+        }
+        self.workers.set(workers.into_boxed_slice()).unwrap();
+        barrier.wait();
     }
 
     pub fn block_on<F: Future>(self: &Arc<Self>, f: F) -> F::Output {
@@ -100,42 +131,6 @@ impl MultiThreadedRuntime {
     pub fn thread_per_core() -> Arc<Self> {
         let threads = std::thread::available_parallelism().unwrap();
         Self::new(threads)
-    }
-
-    fn init_workers(self: &Arc<Self>, worker_init: NonZeroUsize) {
-        let mut workers = Vec::with_capacity(worker_init.get());
-        for i in 0..worker_init.get() {
-            let exec = ExecutorHandle {
-                worker_index: i,
-                shared: self.clone(),
-                local_queue: RefCell::new(VecDeque::with_capacity(32)),
-            };
-            let thread = thread::Builder::new()
-                .name(format!("arc-dispatch-worker-{i}"))
-                .spawn(|| {
-                    // park until we can start
-                    while exec.shared.workers.get().is_none() {
-                        thread::park();
-                    }
-
-                    let exec = Rc::new(exec);
-                    exec.run_forever();
-                })
-                .unwrap();
-            workers.push({
-                Worker {
-                    thread: thread.thread().clone(),
-                    parker: Mutex::new(None),
-                    unparker: Condvar::new(),
-                }
-            });
-        }
-
-        self.workers.set(workers.into_boxed_slice()).unwrap();
-
-        for i in &**self.workers.get().unwrap() {
-            i.thread.unpark();
-        }
     }
 }
 
@@ -259,7 +254,7 @@ mod tests {
                     sleep(Duration::from_secs(1)).await;
                     counter1.fetch_add(10, std::sync::atomic::Ordering::Relaxed);
                 }
-                42
+                40
             });
 
             let counter2 = counter.clone();
@@ -268,13 +263,13 @@ mod tests {
                     sleep(Duration::from_secs(1)).await;
                     counter2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
-                27
+                20
             });
 
             a.await.unwrap() + b.await.unwrap()
         });
 
-        assert_eq!(output, 69);
+        assert_eq!(output, 60);
         assert_eq!(counter.load(std::sync::atomic::Ordering::Relaxed), 110);
         assert!(
             (start.elapsed().as_secs_f64() - 10.0).abs() < 0.1,

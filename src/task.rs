@@ -51,8 +51,6 @@ where
             let mut queue = this.handle.global_queue.lock().unwrap();
             queue.push_back(this.clone());
         }
-        // if we push to the global queue, we should try to wake up a worker to process it.
-        // if it's already locked, then we know another worker is already being woken up.
         if let Ok(mut parked) = this.handle.parked_workers.try_lock() {
             loop {
                 if let Some(index) = parked.pop() {
@@ -150,7 +148,6 @@ where
                 }
             }
             Err(CANCELLED) => {
-                // if it's locked, then it's already being polled or complete. we don't care
                 if let Ok(mut fut) = self.fut.try_lock() {
                     if matches!(*fut, JoinInner::Future { .. }) {
                         *fut = JoinInner::Return {
@@ -190,7 +187,6 @@ where
             Some(exe) if Arc::ptr_eq(&exe.shared, &arc_self.handle) => {
                 exe.schedule_local(arc_self.clone() as Arc<dyn DynTask>)
             }
-            // slow path, global schedule
             _ => Self::schedule_global(arc_self),
         });
     }
